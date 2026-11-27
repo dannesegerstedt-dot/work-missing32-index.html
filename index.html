@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="sv">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Missing 32 — Klippmall</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101216;color:#f4f5ee;font:16px system-ui}main{max-width:980px;margin:auto;padding:36px 20px;display:grid;grid-template-columns:minmax(220px,360px) 1fr;gap:36px}canvas{width:100%;display:block;border:1px solid #393d42;border-radius:12px}h1{font-size:36px;margin:0 0 22px}label{display:grid;gap:7px;margin:14px 0}input,select,textarea,button{font:inherit;background:#1c2027;color:inherit;border:1px solid #525862;border-radius:7px;padding:10px}button{cursor:pointer}button:last-of-type{background:#ddf978;color:#121510;font-weight:700}textarea{resize:vertical}output{display:block;margin-top:12px;color:#d5dfb4}@media(max-width:680px){main{grid-template-columns:1fr}section:first-child{max-width:330px;margin:auto}}
+</style>
+<main>
+<section aria-label="Videoförhandsvisning"><canvas id="preview" width="1080" height="1920"></canvas></section>
+<section>
+<h1>Vertikal klippmall</h1>
+<label>Avsnitt<select id="episode"><option>The Tie</option><option>The Line That Broke the Tie</option><option>The Other Extreme</option></select></label>
+<label>Öppning<input id="hook" maxlength="60"></label>
+<label>Avslutning<input id="ending" maxlength="60"></label>
+<label>Berättarmanus<textarea id="script" rows="5"></textarea></label>
+<label>Skärmbild för avslöjandet <input id="picture" type="file" accept="image/*"></label>
+<label>Inspelad berättarröst <input id="voice" type="file" accept="audio/*"></label>
+<label>Förhandsvisa position<input id="seek" type="range" min="0" max="100" value="0"></label>
+<button id="play">Spela upp</button>
+<button id="export">Exportera video</button>
+<output id="status" aria-live="polite"></output>
+</section></main>
+<script>
+const get = id => document.getElementById(id);
+const canvas = get('preview'), ctx = canvas.getContext('2d');
+const episodes = [
+  ['All three scored 9/9.', 'Can the café say only 25%?', 'All three scored nine out of nine. So I gave them one more question. A café surveyed eighty customers. Twenty said they would buy oat milk every week. That is twenty-five percent. But thirty-two customers never got the question. Could the café still say only twenty-five percent would buy it weekly?'],
+  ['20 people already said yes.', 'The floor is 25%.', 'One AI said the overall percentage could be lower than twenty-five. Try giving all thirty-two people who were never asked a no. How many yeses are left? Still twenty. Claude got the arithmetic right, then drew a conclusion that went below the number we already had.'],
+  ['What if all 32 said yes?', 'The range is 25%–65%.', 'If all thirty-two people who never got the question also said yes, we would have fifty-two out of eighty. That is sixty-five percent. So the range is twenty-five to sixty-five percent. Would you order more oat milk, or go back and ask those thirty-two people?']
+];
+let image, voiceUrl, audio, audioContext, active = false;
+function text(value, x, y, width, size, color) {
+  ctx.font = '700 ' + size + 'px system-ui';
+  ctx.fillStyle = color;
+  let line = '';
+  for (const word of value.split(/\s+/)) {
+    if (line && ctx.measureText(line + ' ' + word).width > width) {
+      ctx.fillText(line, x, y, width);
+      y += size * 1.12;
+      line = word;
+    } else line += (line ? ' ' : '') + word;
+  }
+  ctx.fillText(line, x, y, width);
+}
+function draw(progress) {
+  const ep = get('episode').selectedIndex;
+  ctx.fillStyle = '#101216';
+  ctx.fillRect(0, 0, 1080, 1920);
+  ctx.fillStyle = '#ddf978';
+  ctx.fillRect(100, 170, 86, 9);
+  text('AI INTELLIGENCE  /  THE MISSING 32',100,245,880,29,'#ddf978');
+  text(progress < .76 ? get('hook').value : get('ending').value,100,410,860,92,'#f4f5ee');
+  if (image && progress >= .52 && progress < .76) {
+    const scale = Math.min(880 / image.width, 760 / image.height);
+    ctx.drawImage(image, 540 - image.width * scale / 2, 1090 - image.height * scale / 2, image.width * scale, image.height * scale);
+  } else {
+    for (let i = 0; i < 80; i++) {
+      const extra = ep === 2 && progress > .45 && i < 20 + Math.min(32, Math.floor((progress - .45) * 120));
+      const unknown = i >= 20 && i < 52 && !(ep === 1 && progress > .45);
+      ctx.fillStyle = i < 20 || extra ? '#ddf978' : unknown ? '#57536e' : '#292e38';
+      const x = 104 + i % 10 * 89, y = 768 + Math.floor(i / 10) * 76;
+      ctx.fillRect(x,y,68,56);
+      if (unknown && !extra) text('?',x + 24,y + 39,30,29,'#e8e4f3');
+    }
+    text(ep === 2 && progress > .72 ? '52 / 80  ·  65%' : '20 / 80  ·  25%',100,1480,860,58,'#ddf978');
+  }
+  ctx.fillStyle = '#353941';
+  ctx.fillRect(100,1660,880,7);
+  ctx.fillStyle = '#ddf978';
+  ctx.fillRect(100,1660,880 * progress,7);
+}
+function loadEpisode() {
+  const [hook, ending, script] = episodes[get('episode').selectedIndex];
+  get('hook').value = hook;
+  get('ending').value = ending;
+  get('script').value = script;
+  get('seek').value = 0;
+  draw(0);
+}
+get('episode').onchange = loadEpisode;
+for (const id of ['hook','ending','seek']) get(id).oninput = () => draw(get('seek').value / 100);
+get('picture').onchange = () => {
+  const file = get('picture').files[0];
+  image = undefined;
+  if (!file) return draw(0);
+  const url = URL.createObjectURL(file);
+  const selected = new Image();
+  selected.onload = () => { image = selected; URL.revokeObjectURL(url); get('seek').value = 60; draw(.6); };
+  selected.onerror = () => { URL.revokeObjectURL(url); get('status').textContent = 'Bilden kunde inte öppnas.'; };
+  selected.src = url;
+};
+get('voice').onchange = () => {
+  if (voiceUrl) URL.revokeObjectURL(voiceUrl);
+  const file = get('voice').files[0];
+  voiceUrl = file ? URL.createObjectURL(file) : undefined;
+};
+async function run(record) {
+  if (active) return;
+  active = true;
+  const controls = [...document.querySelectorAll('input,select,textarea,button')];
+  controls.forEach(control => control.disabled = true);
+  let recorder, stream, source, chunks = [];
+  try {
+    if (record && (!window.MediaRecorder || !canvas.captureStream)) throw Error('Prova att öppna mallen i Chrome eller Edge för export.');
+    let duration = 30;
+    if (voiceUrl) {
+      audio = new Audio(voiceUrl);
+      if (record) {
+        audioContext = new AudioContext();
+        await audioContext.resume();
+      }
+      await new Promise((resolve,reject) => {
+        audio.onloadedmetadata = resolve;
+        audio.onerror = () => reject(Error('Ljudfilen kunde inte öppnas.'));
+        if (audio.readyState >= 1) resolve();
+      });
+      if (Number.isFinite(audio.duration) && audio.duration > 0) duration = audio.duration;
+    }
+    if (record) {
+      stream = canvas.captureStream(30);
+      if (audio) {
+        source = audioContext.createMediaElementSource(audio);
+        const destination = audioContext.createMediaStreamDestination();
+        source.connect(destination);
+        stream.addTrack(destination.stream.getAudioTracks()[0]);
+      }
+      const mimeType = ['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(type => MediaRecorder.isTypeSupported(type));
+      if (!mimeType) throw Error('WebM-export stöds inte i den här webbläsaren. Prova Chrome eller Edge.');
+      recorder = new MediaRecorder(stream,{mimeType});
+      recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+      recorder.start();
+    }
+    get('status').textContent = record ? 'Exporterar i realtid. Håll fliken öppen.' : 'Spelar upp.';
+    if (audio) await audio.play();
+    const start = performance.now();
+    await new Promise(resolve => {
+      function frame(now) {
+        const progress = Math.min(1,(now - start) / (duration * 1000));
+        draw(progress);
+        get('seek').value = Math.round(progress * 100);
+        if (progress < 1) requestAnimationFrame(frame);
+        else resolve();
+      }
+      requestAnimationFrame(frame);
+    });
+    if (recorder) {
+      await new Promise(resolve => { recorder.onstop = resolve; recorder.stop(); });
+      const url = URL.createObjectURL(new Blob(chunks,{type:'video/webm'}));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'the-missing-32-' + (get('episode').selectedIndex + 1) + '.webm';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url),30000);
+    }
+    get('status').textContent = record ? 'Videon har exporterats.' : 'Förhandsvisningen är klar.';
+  } catch (error) {
+    get('status').textContent = error.message;
+  } finally {
+    if (recorder?.state === 'recording') recorder.stop();
+    stream?.getTracks().forEach(track => track.stop());
+    audio?.pause();
+    audio = undefined;
+    if (audioContext) await audioContext.close();
+    audioContext = undefined;
+    controls.forEach(control => control.disabled = false);
+    active = false;
+  }
+}
+get('play').onclick = () => run(false);
+get('export').onclick = () => run(true);
+loadEpisode();
+</script>
+</html>
