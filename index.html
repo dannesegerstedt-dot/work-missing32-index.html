@@ -50,18 +50,30 @@ function draw(progress) {
   ctx.fillStyle = '#ddf978';
   ctx.fillRect(100, 170, 86, 9);
   text('AI INTELLIGENCE  /  THE MISSING 32',100,245,880,29,'#ddf978');
-  text(progress < .76 ? get('hook').value : get('ending').value,100,410,860,92,'#f4f5ee');
-  if (image && progress >= .52 && progress < .76) {
+  let heading = progress < .76 ? get('hook').value : get('ending').value;
+  if (ep === 1 && progress >= .18 && progress < .39) heading = '32 people were never asked.';
+  if (ep === 1 && progress >= .39 && progress < .62) heading = 'Could the rate be below 25%?';
+  if (ep === 1 && progress >= .62 && progress < .76) heading = 'Give all 32 a no.';
+  text(heading,100,410,860,92,'#f4f5ee');
+  if (ep === 1 && progress >= .39 && progress < .62 && !(image && progress >= .57)) {
+    ctx.fillStyle = '#242831';
+    ctx.fillRect(100,790,880,530);
+    text('CLAUDE’S ANSWER · TRANSLATED',145,890,780,32,'#ddf978');
+    text('“The share for the entire group could be both higher and lower than 25%.”',145,1000,780,66,'#f4f5ee');
+  } else if (image && (ep === 1 ? progress >= .57 && progress < .62 : progress >= .52 && progress < .76)) {
     const scale = Math.min(880 / image.width, 760 / image.height);
     ctx.drawImage(image, 540 - image.width * scale / 2, 1090 - image.height * scale / 2, image.width * scale, image.height * scale);
   } else {
     for (let i = 0; i < 80; i++) {
       const extra = ep === 2 && progress > .45 && i < 20 + Math.min(32, Math.floor((progress - .45) * 120));
-      const unknown = i >= 20 && i < 52 && !(ep === 1 && progress > .45);
+      const unknown = i >= 20 && i < 52 && !(ep === 1 && progress >= .62);
       ctx.fillStyle = i < 20 || extra ? '#ddf978' : unknown ? '#57536e' : '#292e38';
       const x = 104 + i % 10 * 89, y = 768 + Math.floor(i / 10) * 76;
       ctx.fillRect(x,y,68,56);
       if (unknown && !extra) text('?',x + 24,y + 39,30,29,'#e8e4f3');
+    }
+    if (ep === 1 && progress >= .62) {
+      text('There are still 20 yeses.',100,1560,860,52,'#f4f5ee');
     }
     text(ep === 2 && progress > .72 ? '52 / 80  ·  65%' : '20 / 80  ·  25%',100,1480,860,58,'#ddf978');
   }
